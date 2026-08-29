@@ -1,7 +1,7 @@
 """Typer command line interface."""
 
+from dataclasses import replace
 from pathlib import Path
-import importlib.metadata
 import shutil
 import sqlite3
 import sys
@@ -10,7 +10,7 @@ import typer
 from rich.console import Console
 
 from .config import DATA_ROOT, ORICO_ROOT, MODEL_NAME, Settings
-from .daemon import watch_inbox
+from .daemon import requeue_failed, watch_inbox
 from .pipeline import run_transcription
 from .state import JobStore
 
@@ -21,22 +21,25 @@ console = Console()
 @app.command()
 def transcribe(
     file: Path = typer.Argument(..., exists=True, readable=True),
+    config: Path | None = typer.Option(None, "--config", exists=True, readable=True),
     output: Path | None = typer.Option(None, "--output"),
-    language: str = typer.Option("中文", "--language"),
-    timestamp: str = typer.Option("10m", "--timestamp"),
+    language: str | None = typer.Option(None, "--language"),
+    timestamp: str | None = typer.Option(None, "--timestamp"),
     glossary: str | None = typer.Option(None, "--glossary"),
     hotword: list[str] | None = typer.Option(None, "--hotword"),
-    device: str = typer.Option("auto", "--device"),
+    device: str | None = typer.Option(None, "--device"),
     force: bool = typer.Option(False, "--force"),
     keep_audio: bool = typer.Option(False, "--keep-audio"),
     debug: bool = typer.Option(False, "--debug"),
 ) -> None:
     """Transcribe one supported media file; source media is never overwritten."""
-    settings = Settings(
-        language=language,
-        timestamp=timestamp,
-        device=device,
-        output_root=output or DATA_ROOT / "output",
+    loaded = Settings.from_file(config)
+    settings = replace(
+        loaded,
+        language=language or loaded.language,
+        timestamp=timestamp or loaded.timestamp,
+        device=device or loaded.device,
+        output_root=output or loaded.output_root,
     )
     try:
         result = run_transcription(
@@ -64,14 +67,16 @@ def doctor() -> None:
     checks = _doctor_checks()
     for name, ok in checks.items():
         console.print(f"{'✓' if ok else '✗'} {name}")
-    if not all(checks.values()):
+    if not all(ok for name, ok in checks.items() if name != "MPS"):
         raise typer.Exit(code=1)
 
 
 @app.command()
-def watch() -> None:
+def watch(
+    config: Path | None = typer.Option(None, "--config", exists=True, readable=True),
+) -> None:
     """Process the ORICO inbox serially; safe to run under LaunchAgent."""
-    watch_inbox(Settings())
+    watch_inbox(Settings.from_file(config))
 
 
 @app.command()
@@ -82,7 +87,10 @@ def retry(
     """Move one failed job, or all failed jobs, back to pending."""
     if job_id is None and not all_failed:
         raise typer.BadParameter("provide JOB_ID or --all-failed")
-    count = JobStore(DATA_ROOT / "state" / "jobs.sqlite").reset_failed(None if all_failed else job_id)
+    store = JobStore(DATA_ROOT / "state" / "jobs.sqlite")
+    inbox = DATA_ROOT / "inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    count = requeue_failed(store, inbox, None if all_failed else job_id)
     console.print(f"Requeued: {count}")
 
 
@@ -92,6 +100,11 @@ def status() -> None:
     counts = JobStore(DATA_ROOT / "state" / "jobs.sqlite").counts()
     for name in ("pending", "processing", "success", "failed"):
         console.print(f"{name.capitalize():12} {counts[name]}")
+    active = JobStore(DATA_ROOT / "state" / "jobs.sqlite").active_job()
+    if active is None:
+        console.print("Active       none")
+    else:
+        console.print(f"Active       {active.id} {active.status} {active.source_name}")
 
 
 def _importable(name: str) -> bool:

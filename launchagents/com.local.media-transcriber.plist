@@ -22,8 +22,8 @@
   <key>ThrottleInterval</key>
   <integer>30</integer>
   <key>StandardOutPath</key>
-  <string>/Users/sandro/Library/Logs/media-transcriber/launchd.out.log</string>
+  <string>/dev/null</string>
   <key>StandardErrorPath</key>
-  <string>/Users/sandro/Library/Logs/media-transcriber/launchd.err.log</string>
+  <string>/dev/null</string>
 </dict>
 </plist>

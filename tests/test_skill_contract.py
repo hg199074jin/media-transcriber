@@ -12,3 +12,5 @@ def test_user_skill_contract_exists_and_preserves_safety_boundaries():
     assert "不得删除、移动或覆盖源媒体" in text
     assert "不得自动安装" in text
     assert "--model" not in text
+    for extension in (".mkv", ".avi", ".wav", ".flac", ".aac"):
+        assert extension in text

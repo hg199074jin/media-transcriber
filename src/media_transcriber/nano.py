@@ -27,12 +27,14 @@ class NanoTranscriber:
     def __init__(
         self,
         device: str = "auto",
+        itn: bool = True,
         model_revision: str | None = None,
         vad_revision: str | None = None,
         model_factory: Callable[..., Any] | None = None,
         mps_probe: Callable[[], bool] | None = None,
     ) -> None:
         self.requested_device = device
+        self.itn = itn
         self.model_revision = model_revision
         self.vad_revision = vad_revision
         self._factory = model_factory or _default_factory
@@ -55,26 +57,31 @@ class NanoTranscriber:
         if self.vad_revision:
             kwargs["vad_model_revision"] = self.vad_revision
         self.model = self._factory(**kwargs)
-        actual = self._reported_device(self.model)
-        if actual:
-            self.device_resolution = DeviceResolution(
-                requested=self.requested_device,
-                actual=actual,
-            )
-        if self.requested_device == "mps" and self.device_resolution.actual != "mps":
-            raise RuntimeError(
-                "MPS was requested but FunASR reported actual device "
-                f"{self.device_resolution.actual}"
-            )
+        self._verify_actual_device("model load")
         return self
 
     @staticmethod
     def _reported_device(model: Any) -> str | None:
-        kwargs = getattr(model, "kwargs", None)
-        if isinstance(kwargs, dict) and kwargs.get("device") in {"mps", "cpu"}:
-            return kwargs["device"]
         inner = getattr(model, "model", None)
-        device = getattr(inner, "device", None)
+        for candidate in (inner, model):
+            if candidate is None:
+                continue
+            reported = NanoTranscriber._device_name(getattr(candidate, "device", None))
+            if reported:
+                return reported
+            parameters = getattr(candidate, "parameters", None)
+            if callable(parameters):
+                try:
+                    first_parameter = next(parameters())
+                except (StopIteration, TypeError):
+                    continue
+                reported = NanoTranscriber._device_name(getattr(first_parameter, "device", None))
+                if reported:
+                    return reported
+        return None
+
+    @staticmethod
+    def _device_name(device: Any) -> str | None:
         value = str(device) if device is not None else ""
         if value.startswith("mps"):
             return "mps"
@@ -92,11 +99,33 @@ class NanoTranscriber:
             self.load()
         assert self.model is not None
         words = " ".join(w.strip() for w in (hotwords or []) if w.strip())
-        cfg: dict[str, Any] = {"input": str(audio_path), "language": language}
+        cfg: dict[str, Any] = {
+            "input": str(audio_path),
+            "language": language,
+            "use_itn": self.itn,
+        }
         if words:
             cfg["hotword"] = words
         result = self.model.generate(**cfg)
+        self._verify_actual_device("inference")
         return RawTranscription(result=result)
+
+    def _verify_actual_device(self, phase: str) -> None:
+        assert self.model is not None
+        actual = self._reported_device(self.model)
+        if actual:
+            self.device_resolution = DeviceResolution(
+                requested=self.requested_device,
+                actual=actual,
+            )
+        else:
+            self.device_resolution = DeviceResolution(
+                requested=self.requested_device,
+                actual="unknown",
+            )
+        if self.requested_device == "mps" and actual != "mps":
+            reported = actual or "unverified"
+            raise RuntimeError(f"MPS was requested but {phase} used {reported}")
 
     def runtime_metadata(self) -> dict[str, object]:
         resolution = self.device_resolution or DeviceResolution(

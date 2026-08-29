@@ -29,4 +29,6 @@ def test_probe_media_rejects_unsupported_or_missing_source(tmp_path):
 
 
 def test_supported_media_extensions_are_exact():
-    assert SUPPORTED_EXTENSIONS == {".mp4", ".mov", ".mp3", ".m4a"}
+    assert SUPPORTED_EXTENSIONS == {
+        ".mp4", ".mov", ".mkv", ".avi", ".mp3", ".m4a", ".wav", ".flac", ".aac"
+    }

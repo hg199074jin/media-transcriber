@@ -4,8 +4,6 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable
-
 
 STATUSES = ("pending", "processing", "success", "failed")
 
@@ -55,14 +53,48 @@ class JobStore:
 
     def claim_pending(self) -> Job | None:
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT id FROM jobs WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
             if row is None:
                 return None
-            conn.execute(
+            claimed = conn.execute(
                 "UPDATE jobs SET status='processing', started_at=?, attempts=attempts+1 WHERE id=? AND status='pending'",
                 (_now(), row[0]),
             )
+            if claimed.rowcount != 1:
+                return None
         return self.get(int(row[0]))
+
+    def find_or_create_pending(self, source_name: str, source_path: Path, size_bytes: int, mtime: float) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id FROM jobs WHERE source_path=? AND status='pending' ORDER BY id DESC LIMIT 1",
+                (str(source_path),),
+            ).fetchone()
+            if row is not None:
+                return int(row[0])
+            cursor = conn.execute(
+                "INSERT INTO jobs(source_name,source_path,size_bytes,mtime,status,created_at) VALUES(?,?,?,?,?,?)",
+                (source_name, str(source_path), size_bytes, mtime, "pending", _now()),
+            )
+            return int(cursor.lastrowid)
+
+    def mark_processing(self, job_id: int, source_path: Path) -> None:
+        with self._connect() as conn:
+            updated = conn.execute(
+                """UPDATE jobs SET source_path=?, status='processing', started_at=?,
+                   finished_at=NULL, attempts=attempts+1 WHERE id=? AND status='pending'""",
+                (str(source_path), _now(), job_id),
+            )
+            if updated.rowcount != 1:
+                raise RuntimeError(f"job {job_id} is not pending")
+
+    def mark_pending(self, job_id: int, source_path: Path) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE jobs SET source_path=?, status='pending', error=NULL, finished_at=NULL WHERE id=?",
+                (str(source_path), job_id),
+            )
 
     def set_status(self, job_id: int, status: str, *, output_path: Path | None = None, error: str | None = None) -> None:
         if status not in STATUSES:
@@ -85,6 +117,36 @@ class JobStore:
                 cursor = conn.execute("UPDATE jobs SET status='pending', error=NULL WHERE id=? AND status='failed'", (job_id,))
             return cursor.rowcount
 
+    def failed_jobs(self, job_id: int | None = None) -> list[Job]:
+        query = "SELECT * FROM jobs WHERE status='failed'"
+        params: tuple[object, ...] = ()
+        if job_id is not None:
+            query += " AND id=?"
+            params = (job_id,)
+        with self._connect() as conn:
+            rows = conn.execute(query + " ORDER BY id", params).fetchall()
+        return [_job(row) for row in rows]
+
+    def jobs_with_status(self, *statuses: str) -> list[Job]:
+        if not statuses:
+            return []
+        if any(status not in STATUSES for status in statuses):
+            raise ValueError("invalid job status")
+        placeholders = ",".join("?" for _ in statuses)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM jobs WHERE status IN ({placeholders}) ORDER BY id", statuses
+            ).fetchall()
+        return [_job(row) for row in rows]
+
+    def active_job(self) -> Job | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT * FROM jobs WHERE status IN ('processing', 'pending')
+                   ORDER BY CASE status WHEN 'processing' THEN 0 ELSE 1 END, id LIMIT 1"""
+            ).fetchone()
+        return _job(row) if row else None
+
     def get(self, job_id: int) -> Job:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
@@ -98,11 +160,6 @@ class JobStore:
             for status, count in conn.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status"):
                 counts[status] = int(count)
         return counts
-
-    def reconcile(self, jobs: dict[int, tuple[Path, Path]]) -> None:
-        for job_id, (_source, output) in jobs.items():
-            if (output / f"{output.name}.md").is_file() and (output / "metadata.yaml").is_file():
-                self.set_status(job_id, "success", output_path=output)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path)

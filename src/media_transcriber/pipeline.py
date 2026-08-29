@@ -37,6 +37,8 @@ def run_transcription(
 ) -> RunResult:
     if not ORICO_ROOT.is_dir():
         raise RuntimeError("/Volumes/ORICO is not mounted")
+    _require_orico_path(settings.output_root, "output root")
+    _require_orico_path(settings.temp_root, "temporary-audio root")
     source = Path(source).expanduser().resolve()
     if not source.is_file():
         raise FileNotFoundError(source)
@@ -48,6 +50,7 @@ def run_transcription(
     glossary = load_glossary(glossary_name or settings.glossary_default, hotwords)
     active_transcriber = transcriber or NanoTranscriber(
         device=settings.device,
+        itn=settings.itn,
         model_revision=settings.model_revision,
         vad_revision=settings.vad_revision,
     )
@@ -75,6 +78,7 @@ def run_transcription(
             duration_seconds=info.duration_seconds,
             size_bytes=info.size_bytes,
             language=settings.language,
+            itn=settings.itn,
             device=device,
             runtime=runtime,
             glossary_name=glossary.name,
@@ -101,7 +105,9 @@ def _publish(
     force: bool,
 ) -> tuple[Path, Path]:
     output_dir.parent.mkdir(parents=True, exist_ok=True)
-    stage = output_dir.parent / f".{output_dir.name}.staging-{uuid.uuid4().hex}"
+    run_id = uuid.uuid4().hex
+    stage = output_dir.parent / f".{output_dir.name}.staging-{run_id}"
+    backup = output_dir.parent / f".{output_dir.name}.previous-{run_id}"
     stage.mkdir()
     md_stage = stage / f"{output_dir.name}.md"
     metadata_stage = stage / "metadata.yaml"
@@ -111,12 +117,35 @@ def _publish(
         if output_dir.exists():
             if not force:
                 raise FileExistsError(output_dir)
-            output_dir.mkdir(parents=True, exist_ok=True)
-            os.replace(md_stage, output_dir / md_stage.name)
-            os.replace(metadata_stage, output_dir / metadata_stage.name)
+            _copy_unmanaged_outputs(output_dir, stage, {md_stage.name, metadata_stage.name})
+            os.replace(output_dir, backup)
+            try:
+                os.replace(stage, output_dir)
+            except Exception:
+                os.replace(backup, output_dir)
+                raise
+            shutil.rmtree(backup, ignore_errors=True)
         else:
             os.replace(stage, output_dir)
     finally:
         if stage.exists():
             shutil.rmtree(stage, ignore_errors=True)
     return output_dir / md_stage.name, output_dir / metadata_stage.name
+
+
+def _require_orico_path(path: Path, label: str) -> None:
+    try:
+        Path(path).expanduser().resolve().relative_to(ORICO_ROOT.resolve())
+    except ValueError as exc:
+        raise ValueError(f"{label} must be inside {ORICO_ROOT}") from exc
+
+
+def _copy_unmanaged_outputs(existing: Path, stage: Path, managed_names: set[str]) -> None:
+    for entry in existing.iterdir():
+        if entry.name in managed_names:
+            continue
+        destination = stage / entry.name
+        if entry.is_dir():
+            shutil.copytree(entry, destination, symlinks=True)
+        else:
+            shutil.copy2(entry, destination, follow_symlinks=False)

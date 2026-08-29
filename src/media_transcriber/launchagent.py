@@ -20,8 +20,8 @@ def build_launch_agent() -> str:
   <key>RunAtLoad</key><true/>
   <key>StartInterval</key><integer>30</integer>
   <key>ThrottleInterval</key><integer>30</integer>
-  <key>StandardOutPath</key><string>/Users/sandro/Library/Logs/media-transcriber/launchd.out.log</string>
-  <key>StandardErrorPath</key><string>/Users/sandro/Library/Logs/media-transcriber/launchd.err.log</string>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>/dev/null</string>
 </dict>
 </plist>
 """

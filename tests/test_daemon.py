@@ -1,6 +1,9 @@
 from pathlib import Path
 
-from media_transcriber.daemon import process_pending
+import pytest
+
+from media_transcriber.config import Settings
+from media_transcriber.daemon import _validate_watcher_settings, _watcher_lock, process_pending, requeue_failed
 from media_transcriber.state import JobStore
 
 
@@ -37,3 +40,36 @@ def test_process_pending_writes_atomic_error_and_moves_failed_source(monkeypatch
     assert (failed / source.name).exists()
     assert (failed / "broken.mp3.error.txt").read_text(encoding="utf-8") == "boom\n"
     assert store.counts()["failed"] == 1
+
+
+def test_requeue_failed_moves_media_back_to_inbox_and_updates_its_path(tmp_path):
+    inbox, failed = tmp_path / "inbox", tmp_path / "failed"
+    inbox.mkdir()
+    failed.mkdir()
+    source = failed / "broken.mp3"
+    source.write_bytes(b"original")
+    store = JobStore(tmp_path / "jobs.sqlite")
+    job_id = store.create_job(source.name, source, 8, 1.0)
+    store.set_status(job_id, "failed", error="boom")
+
+    assert requeue_failed(store, inbox, job_id) == 1
+    job = store.get(job_id)
+    assert job.status == "pending"
+    assert job.source_path == inbox / source.name
+    assert job.source_path.read_bytes() == b"original"
+
+
+def test_watcher_lock_allows_only_one_daemon_owner(tmp_path):
+    lock_path = tmp_path / "state" / "watcher.lock"
+
+    with _watcher_lock(lock_path) as first_owner:
+        with _watcher_lock(lock_path) as second_owner:
+            assert first_owner is True
+            assert second_owner is False
+
+
+def test_watcher_refuses_roots_outside_orico_before_recovery(tmp_path):
+    settings = Settings(output_root=tmp_path / "outside", temp_root=tmp_path / "temp")
+
+    with pytest.raises(ValueError, match="inside /Volumes/ORICO"):
+        _validate_watcher_settings(settings)
