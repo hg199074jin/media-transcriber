@@ -1,0 +1,88 @@
+name: Transcription quality issue
+description: Report a reproducible ASR, glossary, timestamp, or formatting quality problem
+title: "[quality] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing media-transcriber. Please do not upload copyrighted, private, or confidential media that you are not authorized to share.
+
+  - type: input
+    id: media_type
+    attributes:
+      label: Media type and duration
+      placeholder: "MP4, about 95 minutes"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language profile
+      options:
+        - Mostly Mandarin Chinese
+        - Chinese + English technical terms
+        - Chinese dialect / accented Mandarin
+        - Mostly English
+        - Japanese
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device mode
+      options:
+        - auto
+        - mps
+        - cpu
+    validations:
+      required: true
+
+  - type: input
+    id: glossary
+    attributes:
+      label: Glossary / hotwords
+      description: State the glossary name and any hotwords used, or write none.
+      placeholder: "glossary=ai, hotwords=Codex, Claude"
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual transcript
+      description: Include only the shortest excerpt needed to show the problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected transcript
+      description: What should the text have been?
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command used
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: metadata
+    attributes:
+      label: Relevant metadata
+      description: Paste the non-sensitive model/device/runtime fields from metadata.yaml.
+      render: yaml
+
+  - type: checkboxes
+    id: permission
+    attributes:
+      label: Media permission
+      options:
+        - label: I have not uploaded media that I am not authorized to share.
+          required: true
