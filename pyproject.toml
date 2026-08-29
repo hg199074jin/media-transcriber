@@ -1,7 +1,7 @@
 [project]
 name = "media-transcriber"
 version = "0.1.0"
-description = "Add your description here"
+description = "Local-first Chinese media transcription pipeline that turns course audio and video into clean Markdown for AI workflows"
 readme = "README.md"
 authors = [
     { name = "hg199074jin", email = "jin_zhy@163.com" }
