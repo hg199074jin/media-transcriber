@@ -1,0 +1,47 @@
+name: Portability / platform request
+description: Help make media-transcriber work outside the current macOS + ORICO workstation setup
+title: "[portability] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        V1 is intentionally machine-bound. Use this template for concrete portability work rather than adding silent fallbacks.
+
+  - type: dropdown
+    id: target
+    attributes:
+      label: Target environment
+      options:
+        - macOS Apple Silicon without ORICO
+        - macOS Intel
+        - Linux CPU
+        - Linux CUDA
+        - Windows CPU
+        - Windows CUDA
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: blocker
+    attributes:
+      label: Current blocker
+      description: Which hard-coded assumption prevents the current repository from running?
+      placeholder: "/Volumes/ORICO, /opt/homebrew/bin/ffmpeg, ModelScope cache path, LaunchAgent path, etc."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Prefer explicit configuration or deterministic discovery over hidden fallback behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: How can this be verified?
+      description: Describe the commands or tests that would prove both the new platform and existing Mac path still work.
