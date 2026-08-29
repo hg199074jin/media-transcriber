@@ -1,0 +1,27 @@
+version: 1
+
+model:
+  name: FunAudioLLM/Fun-ASR-Nano-2512
+  hub: ms
+  revision: master
+  language: 中文
+  device: auto
+  itn: true
+
+vad:
+  model: fsmn-vad
+  revision: master
+  max_single_segment_time_ms: 30000
+
+output:
+  root: /Volumes/ORICO/MediaTranscriber/output
+  temp_root: /Volumes/ORICO/MediaTranscriber/state/tmp
+  timestamp: 10m
+  paragraph_target_chars: 500
+  paragraph_max_chars: 800
+
+glossary:
+  default: null
+
+watch:
+  enabled: false

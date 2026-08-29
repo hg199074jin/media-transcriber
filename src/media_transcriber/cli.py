@@ -1,0 +1,136 @@
+"""Typer command line interface."""
+
+from pathlib import Path
+import importlib.metadata
+import shutil
+import sqlite3
+import sys
+
+import typer
+from rich.console import Console
+
+from .config import DATA_ROOT, ORICO_ROOT, MODEL_NAME, Settings
+from .pipeline import run_transcription
+
+app = typer.Typer(no_args_is_help=True, help="Media → clean Markdown")
+console = Console()
+
+
+@app.command()
+def transcribe(
+    file: Path = typer.Argument(..., exists=True, readable=True),
+    output: Path | None = typer.Option(None, "--output"),
+    language: str = typer.Option("中文", "--language"),
+    timestamp: str = typer.Option("10m", "--timestamp"),
+    glossary: str | None = typer.Option(None, "--glossary"),
+    hotword: list[str] | None = typer.Option(None, "--hotword"),
+    device: str = typer.Option("auto", "--device"),
+    force: bool = typer.Option(False, "--force"),
+    keep_audio: bool = typer.Option(False, "--keep-audio"),
+    debug: bool = typer.Option(False, "--debug"),
+) -> None:
+    """Transcribe one supported media file; source media is never overwritten."""
+    settings = Settings(
+        language=language,
+        timestamp=timestamp,
+        device=device,
+        output_root=output or DATA_ROOT / "output",
+    )
+    try:
+        result = run_transcription(
+            file,
+            settings,
+            glossary_name=glossary,
+            hotwords=hotword,
+            force=force,
+            keep_audio=keep_audio,
+        )
+    except Exception as exc:  # CLI boundary: show concise failure and non-zero exit.
+        if debug:
+            raise
+        console.print(f"[red]转写失败：{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+    console.print(f"Markdown: {result.markdown_path}")
+    console.print(f"Metadata: {result.metadata_path}")
+    device_info = result.metadata.get("device", {})
+    console.print(f"Device: {device_info.get('actual', 'unknown')}")
+
+
+@app.command()
+def doctor() -> None:
+    """Check the verified local toolchain and ORICO data paths."""
+    checks = _doctor_checks()
+    for name, ok in checks.items():
+        console.print(f"{'✓' if ok else '✗'} {name}")
+    if not all(checks.values()):
+        raise typer.Exit(code=1)
+
+
+def _importable(name: str) -> bool:
+    try:
+        __import__(name)
+    except Exception:
+        return False
+    return True
+
+
+def _doctor_checks() -> dict[str, bool]:
+    orico = ORICO_ROOT.is_dir()
+    if orico:
+        for directory in (
+            DATA_ROOT / "output",
+            DATA_ROOT / "state" / "tmp",
+        ):
+            directory.mkdir(parents=True, exist_ok=True)
+    mps = False
+    if _importable("torch"):
+        try:
+            import torch
+
+            mps = bool(torch.backends.mps.is_available())
+        except (AttributeError, RuntimeError):
+            mps = False
+    nano_cache = Path("/Users/sandro/.cache/modelscope/models/FunAudioLLM--Fun-ASR-Nano-2512/snapshots/master")
+    vad_cache = Path("/Users/sandro/.cache/modelscope/models/iic--speech_fsmn_vad_zh-cn-16k-common-pytorch/snapshots/master")
+    sqlite_ready = False
+    if orico:
+        try:
+            with sqlite3.connect(":memory:") as conn:
+                conn.execute("select 1")
+                sqlite_ready = True
+        except sqlite3.Error:
+            pass
+    disk_ok = False
+    if orico:
+        disk_ok = shutil.disk_usage(ORICO_ROOT).free >= 1_000_000_000
+    return {
+        "ORICO": orico,
+        "Python 3.12": sys.version_info[:2] == (3, 12),
+        "uv": shutil.which("uv") is not None,
+        "FFmpeg": Path("/opt/homebrew/bin/ffmpeg").is_file(),
+        "ffprobe": Path("/opt/homebrew/bin/ffprobe").is_file(),
+        "PyTorch": _importable("torch"),
+        "MPS": mps,
+        "FunASR": _importable("funasr"),
+        f"Nano model ({MODEL_NAME})": nano_cache.is_dir(),
+        "FSMN-VAD": vad_cache.is_dir(),
+        "Nano/VAD revision": nano_cache.is_dir() and vad_cache.is_dir(),
+        "inbox writable": _writable(DATA_ROOT / "inbox", orico),
+        "output writable": _writable(DATA_ROOT / "output", orico),
+        "temp writable": _writable(DATA_ROOT / "state" / "tmp", orico),
+        "SQLite": sqlite_ready,
+        "disk space": disk_ok,
+    }
+
+
+def _writable(path: Path, mounted: bool) -> bool:
+    if not mounted:
+        return False
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".doctor-write-test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False

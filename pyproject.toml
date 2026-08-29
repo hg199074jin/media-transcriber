@@ -1,0 +1,33 @@
+[project]
+name = "media-transcriber"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "hg199074jin", email = "jin_zhy@163.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "funasr>=1.4.7",
+    "huggingface-hub>=1.29.0",
+    "modelscope>=1.39.1",
+    "pyyaml>=6.0.3",
+    "rich>=15.0.0",
+    "soundfile>=0.14.0",
+    "tiktoken>=0.14.0",
+    "torch>=2.13.0",
+    "torchaudio>=2.11.0",
+    "typer>=0.27.2",
+]
+
+[project.scripts]
+media-transcriber = "media_transcriber:main"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
