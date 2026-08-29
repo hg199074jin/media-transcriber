@@ -1,0 +1,79 @@
+name: Runtime / watcher bug
+description: Report crashes, recovery, file safety, MPS, FFmpeg, watcher, or retry problems
+title: "[bug] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please include the smallest reproducible case. Redact private paths or media names if necessary, but keep enough structure to diagnose the issue.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - transcribe CLI
+        - doctor
+        - FFmpeg / ffprobe
+        - FunASR / Nano
+        - MPS / CPU device handling
+        - watcher / inbox
+        - retry / SQLite state
+        - output publish / --force
+        - LaunchAgent
+        - other
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command or workflow
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: Error output / log excerpt
+      render: text
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include macOS version, Mac model/chip, Python, torch, FunASR, and whether /Volumes/ORICO is mounted.
+      placeholder: |
+        macOS:
+        chip:
+        Python:
+        torch:
+        FunASR:
+        ORICO mounted: yes/no
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: File safety impact
+      options:
+        - label: Source media was modified or lost
+        - label: Existing output was overwritten unexpectedly
+        - label: A file was archived to the wrong state directory
