@@ -10,7 +10,9 @@ import typer
 from rich.console import Console
 
 from .config import DATA_ROOT, ORICO_ROOT, MODEL_NAME, Settings
+from .daemon import watch_inbox
 from .pipeline import run_transcription
+from .state import JobStore
 
 app = typer.Typer(no_args_is_help=True, help="Media → clean Markdown")
 console = Console()
@@ -64,6 +66,32 @@ def doctor() -> None:
         console.print(f"{'✓' if ok else '✗'} {name}")
     if not all(checks.values()):
         raise typer.Exit(code=1)
+
+
+@app.command()
+def watch() -> None:
+    """Process the ORICO inbox serially; safe to run under LaunchAgent."""
+    watch_inbox(Settings())
+
+
+@app.command()
+def retry(
+    job_id: int | None = typer.Argument(None),
+    all_failed: bool = typer.Option(False, "--all-failed"),
+) -> None:
+    """Move one failed job, or all failed jobs, back to pending."""
+    if job_id is None and not all_failed:
+        raise typer.BadParameter("provide JOB_ID or --all-failed")
+    count = JobStore(DATA_ROOT / "state" / "jobs.sqlite").reset_failed(None if all_failed else job_id)
+    console.print(f"Requeued: {count}")
+
+
+@app.command()
+def status() -> None:
+    """Show SQLite job counts."""
+    counts = JobStore(DATA_ROOT / "state" / "jobs.sqlite").counts()
+    for name in ("pending", "processing", "success", "failed"):
+        console.print(f"{name.capitalize():12} {counts[name]}")
 
 
 def _importable(name: str) -> bool:
