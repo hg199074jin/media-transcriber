@@ -3,6 +3,7 @@ name = "media-transcriber"
 version = "0.1.0"
 description = "Local-first Chinese media transcription pipeline that turns course audio and video into clean Markdown for AI workflows"
 readme = "README.md"
+license = "MIT"
 authors = [
     { name = "hg199074jin", email = "jin_zhy@163.com" }
 ]
